@@ -335,6 +335,16 @@
 
   async function start(){
     errorBox.classList.remove('show');
+
+    // iOS Safari only allows speechSynthesis to speak if it's first triggered
+    // directly by a user tap. Prime it here so later automatic alarms can speak.
+    if('speechSynthesis' in window){
+      refreshVoices();
+      const unlock = new SpeechSynthesisUtterance(' ');
+      unlock.volume = 0;
+      window.speechSynthesis.speak(unlock);
+    }
+
     try{
       stream = await navigator.mediaDevices.getUserMedia({ audio: {
         echoCancellation: false, noiseSuppression: false, autoGainControl: false
