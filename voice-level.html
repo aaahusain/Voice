@@ -47,7 +47,6 @@
   h1{ font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
   .sub{ color: var(--muted); font-size: 13.5px; margin-top: 6px; line-height:1.5; }
 
-  /* Signature element: analog-style breathing orb / VU dial */
   .stage{
     flex: 1;
     display:flex; align-items:center; justify-content:center;
@@ -94,7 +93,6 @@
   .db-num{ font-size: 46px; font-weight: 300; letter-spacing: -0.01em; color: var(--text); line-height:1; }
   .db-unit{ font-size: 13px; color: var(--muted); margin-top: 2px; }
 
-  /* needle sweep */
   .needle{
     position:absolute; left:50%; bottom:50%;
     width: 2px; height: 40%;
@@ -112,7 +110,6 @@
   }
   .status-line.alarm{ color: var(--alert); font-weight: 600; }
 
-  /* controls */
   .panel{
     background: var(--panel);
     border: 1px solid var(--hairline);
@@ -228,8 +225,8 @@
     </div>
 
     <div class="row">
-      <div class="label">Alarm sound
-        <span class="hint">Chime plays when you're too loud</span>
+      <div class="label">Voice alarm
+        <span class="hint">Says "please be quiet" when you're too loud</span>
       </div>
       <button class="toggle on" id="soundToggle"></button>
     </div>
@@ -261,11 +258,11 @@
   let audioCtx, analyser, source, stream, rafId;
   let running = false;
   let soundOn = true;
-  let baseline = null;       // ambient floor in dBFS-ish units, calibrated
-  let threshold = 18;        // dB above baseline that triggers alarm
+  let baseline = null;
+  let threshold = 18;
   let smoothedDb = -60;
   let alarmActive = false;
-  let alarmSustain = 0;      // ms above threshold, require sustain to avoid false triggers on spikes
+  let alarmSustain = 0;
   let lastFrameTime = performance.now();
   let alarmCooldown = 0;
 
@@ -280,28 +277,35 @@
   });
 
   function dbFromRms(rms){
-    // rms is 0..1; convert to a dB-like scale, floor at -60
     const db = 20 * Math.log10(Math.max(rms, 0.00001));
     return Math.max(db, -60);
   }
 
   function playChime(){
-    if(!soundOn || !audioCtx) return;
-    const now = audioCtx.currentTime;
-    // two-tone soft alert, not harsh
-    [880, 660].forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const t0 = now + i * 0.14;
-      gain.gain.setValueAtTime(0, t0);
-      gain.gain.linearRampToValueAtTime(0.18, t0 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
-      osc.connect(gain).connect(audioCtx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.34);
-    });
+    if(!soundOn) return;
+    if('speechSynthesis' in window){
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance("You are loud, please be quiet.");
+      utter.rate = 1.0;
+      utter.pitch = 1.0;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+    } else if(audioCtx){
+      const now = audioCtx.currentTime;
+      [880, 660].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const t0 = now + i * 0.14;
+        gain.gain.setValueAtTime(0, t0);
+        gain.gain.linearRampToValueAtTime(0.18, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.34);
+      });
+    }
   }
 
   function setOrbState(state){
@@ -356,7 +360,6 @@
   }
 
   function calibrate(){
-    // average current smoothed level as baseline
     baseline = smoothedDb;
     statusLine.textContent = `Calibrated. Alarm triggers ${threshold} dB above your normal voice.`;
   }
@@ -378,22 +381,19 @@
     const dt = now - lastFrameTime;
     lastFrameTime = now;
 
-    // smoothing
     const alpha = 0.25;
     smoothedDb = smoothedDb * (1 - alpha) + db * alpha;
 
-    if(baseline === null) baseline = smoothedDb; // auto-baseline until user calibrates
+    if(baseline === null) baseline = smoothedDb;
 
-    const relative = smoothedDb - baseline; // how many dB above baseline
+    const relative = smoothedDb - baseline;
     dbNum.textContent = (relative >= 0 ? '+' : '') + relative.toFixed(1);
 
-    // needle sweep: map relative range [-10, threshold+10] to [-70deg, 70deg]
     const maxRange = threshold + 10;
     const clamped = Math.max(-10, Math.min(maxRange, relative));
     const angle = ((clamped + 10) / (maxRange + 10)) * 140 - 70;
     needle.style.transform = `translateX(-50%) rotate(${angle.toFixed(1)}deg)`;
 
-    // states
     if(relative >= threshold){
       setOrbState('alert');
       alarmSustain += dt;
@@ -407,10 +407,9 @@
 
     if(alarmCooldown > 0) alarmCooldown -= dt;
 
-    // require ~350ms sustained above threshold to avoid false triggers from a cough/bang
     if(alarmSustain > 350 && alarmCooldown <= 0){
       alarmActive = true;
-      alarmCooldown = 2200; // don't re-trigger chime more than every ~2.2s
+      alarmCooldown = 3200;
       playChime();
       statusLine.textContent = "You're speaking loudly — try lowering your voice.";
       statusLine.classList.add('alarm');
