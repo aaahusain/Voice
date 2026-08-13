@@ -287,8 +287,10 @@
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance("You are loud, please be quiet.");
       utter.rate = 1.0;
-      utter.pitch = 1.0;
+      utter.pitch = 1.05;
       utter.volume = 1.0;
+      const voice = pickFemaleVoice();
+      if(voice) utter.voice = voice;
       window.speechSynthesis.speak(utter);
     } else if(audioCtx){
       const now = audioCtx.currentTime;
@@ -306,6 +308,23 @@
         osc.stop(t0 + 0.34);
       });
     }
+  }
+
+  let cachedVoices = [];
+  function refreshVoices(){
+    cachedVoices = window.speechSynthesis.getVoices();
+  }
+  if('speechSynthesis' in window){
+    refreshVoices();
+    window.speechSynthesis.onvoiceschanged = refreshVoices;
+  }
+  function pickFemaleVoice(){
+    if(!cachedVoices.length) refreshVoices();
+    const knownFemaleNames = ['samantha','victoria','karen','moira','tessa','fiona','susan','zira','female'];
+    let match = cachedVoices.find(v => knownFemaleNames.some(n => v.name.toLowerCase().includes(n)));
+    if(match) return match;
+    match = cachedVoices.find(v => v.lang && v.lang.startsWith('en'));
+    return match || cachedVoices[0] || null;
   }
 
   function setOrbState(state){
