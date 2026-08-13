@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Quiet Down — Voice Level Monitor</title>
+<style>
+  @font-face {
+    font-family: 'system-rounded';
+  }
+  :root{
+    --ink: #10181c;
+    --panel: #182226;
+    --panel-2: #1e2a2f;
+    --hairline: #2a373c;
+    --text: #eaf1f0;
+    --muted: #7f9296;
+    --calm: #5fd6c8;
+    --calm-dim: #2f5f5a;
+    --warn: #eab05f;
+    --alert: #e8654f;
+    --brass: #cfa96b;
+  }
+  *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html,body{
+    margin:0; padding:0; height:100%;
+    background: radial-gradient(120% 140% at 50% -10%, #17232a 0%, var(--ink) 55%);
+    color: var(--text);
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior: none;
+  }
+  .mono{ font-family: "SFMono-Regular", "JetBrains Mono", ui-monospace, Menlo, monospace; }
+
+  .app{
+    min-height: 100dvh;
+    display:flex; flex-direction:column;
+    padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+    max-width: 480px; margin: 0 auto;
+  }
+
+  header{ text-align:center; padding: 8px 0 4px; }
+  .eyebrow{
+    font-family: "SFMono-Regular", ui-monospace, Menlo, monospace;
+    font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--brass); margin: 0 0 6px;
+  }
+  h1{ font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  .sub{ color: var(--muted); font-size: 13.5px; margin-top: 6px; line-height:1.5; }
+
+  /* Signature element: analog-style breathing orb / VU dial */
+  .stage{
+    flex: 1;
+    display:flex; align-items:center; justify-content:center;
+    padding: 18px 0 8px;
+    position: relative;
+  }
+  .orb-wrap{
+    position: relative;
+    width: min(74vw, 300px);
+    height: min(74vw, 300px);
+  }
+  .ring{
+    position:absolute; inset:0;
+    border-radius:50%;
+    border: 1px solid var(--hairline);
+  }
+  .ring.r2{ inset: 14px; opacity:.6; }
+  .ring.r3{ inset: 28px; opacity:.35; }
+
+  .orb{
+    position:absolute; inset: 46px;
+    border-radius:50%;
+    background: radial-gradient(circle at 38% 32%, rgba(255,255,255,0.10), transparent 60%),
+                radial-gradient(circle at 50% 50%, var(--calm-dim), #14201f 72%);
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.04) inset,
+      0 0 40px 4px rgba(95,214,200,0.15);
+    transition: box-shadow .18s ease, background .25s ease;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction: column;
+  }
+  .orb.state-warn{
+    background: radial-gradient(circle at 38% 32%, rgba(255,255,255,0.10), transparent 60%),
+                radial-gradient(circle at 50% 50%, #7a5a30, #211a10 72%);
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.04) inset, 0 0 46px 6px rgba(234,176,95,0.28);
+  }
+  .orb.state-alert{
+    background: radial-gradient(circle at 38% 32%, rgba(255,255,255,0.12), transparent 60%),
+                radial-gradient(circle at 50% 50%, #7a3226, #200f0d 72%);
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.05) inset, 0 0 60px 10px rgba(232,101,79,0.4);
+  }
+
+  .db-read{ font-size: 15px; color: var(--muted); }
+  .db-num{ font-size: 46px; font-weight: 300; letter-spacing: -0.01em; color: var(--text); line-height:1; }
+  .db-unit{ font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  /* needle sweep */
+  .needle{
+    position:absolute; left:50%; bottom:50%;
+    width: 2px; height: 40%;
+    background: linear-gradient(to top, var(--brass), rgba(207,169,107,0));
+    transform-origin: bottom center;
+    transform: translateX(-50%) rotate(0deg);
+    transition: transform .09s cubic-bezier(.2,.7,.3,1);
+    border-radius: 2px;
+    pointer-events:none;
+  }
+
+  .status-line{
+    text-align:center; font-size: 13.5px; color: var(--muted);
+    min-height: 20px; margin-top: 6px;
+  }
+  .status-line.alarm{ color: var(--alert); font-weight: 600; }
+
+  /* controls */
+  .panel{
+    background: var(--panel);
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    padding: 18px 18px 16px;
+    margin-top: 4px;
+  }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap: 12px; }
+  .row + .row{ margin-top: 16px; }
+  .label{ font-size: 13.5px; color: var(--text); }
+  .label .hint{ display:block; font-size: 11.5px; color: var(--muted); margin-top:2px; }
+
+  input[type=range]{
+    -webkit-appearance:none; appearance:none;
+    width: 100%; height: 4px; border-radius: 4px;
+    background: var(--hairline); outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width: 20px; height: 20px; border-radius:50%;
+    background: var(--brass); border: 3px solid var(--ink);
+    box-shadow: 0 0 0 1px var(--hairline);
+  }
+  .slider-row{ margin-top: 16px; }
+  .slider-val{ font-family: "SFMono-Regular", ui-monospace, monospace; font-size: 12.5px; color: var(--brass); }
+
+  .toggle{
+    width: 46px; height: 27px; border-radius: 999px;
+    background: var(--hairline); position:relative; flex-shrink:0;
+    transition: background .2s ease; cursor:pointer; border:none;
+  }
+  .toggle::after{
+    content:''; position:absolute; top:3px; left:3px;
+    width:21px; height:21px; border-radius:50%; background:#fff;
+    transition: transform .2s ease;
+  }
+  .toggle.on{ background: var(--calm-dim); }
+  .toggle.on::after{ transform: translateX(19px); background: var(--calm); }
+
+  .actions{ display:flex; gap: 10px; margin-top: 18px; }
+  button.primary{
+    flex:1; border:none; border-radius: 14px; padding: 15px 16px;
+    font-size: 15.5px; font-weight: 650; cursor:pointer;
+    background: var(--calm); color: #0b1414;
+    transition: transform .08s ease, background .2s ease;
+  }
+  button.primary:active{ transform: scale(0.98); }
+  button.primary.stop{ background: var(--alert); color: #200a06; }
+  button.primary:disabled{ opacity:.5; }
+
+  .cal-btn{
+    border:1px solid var(--hairline); background: var(--panel-2);
+    color: var(--muted); border-radius: 12px; padding: 12px 14px;
+    font-size: 13.5px; cursor:pointer;
+  }
+  .cal-btn:active{ transform: scale(0.98); }
+
+  .error{
+    margin-top: 14px; padding: 12px 14px; border-radius: 12px;
+    background: rgba(232,101,79,0.1); border: 1px solid rgba(232,101,79,0.3);
+    color: #f0a596; font-size: 13px; line-height:1.5; display:none;
+  }
+  .error.show{ display:block; }
+
+  footer{ text-align:center; color: var(--muted); font-size: 11.5px; margin-top: 16px; opacity:.7; }
+
+  @media (prefers-reduced-motion: reduce){
+    .orb, .needle{ transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <p class="eyebrow">Voice Level — 01</p>
+    <h1>Quiet Down</h1>
+    <p class="sub">Listens to your mic and sounds an alarm when you're speaking too loudly.</p>
+  </header>
+
+  <div class="stage">
+    <div class="orb-wrap">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="ring r3"></div>
+      <div class="needle" id="needle"></div>
+      <div class="orb" id="orb">
+        <div class="db-read">
+          <div class="db-num mono" id="dbNum">—</div>
+          <div class="db-unit">relative level</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="status-line" id="statusLine">Tap Start and allow microphone access.</p>
+
+  <div class="panel">
+    <div class="row">
+      <div class="label">Listening
+        <span class="hint" id="listenHint">Not started</span>
+      </div>
+      <button class="cal-btn" id="calBtn" disabled>Calibrate to room</button>
+    </div>
+
+    <div class="slider-row">
+      <div class="row" style="margin-top:0;">
+        <div class="label">Alarm sensitivity
+          <span class="hint">Lower = alarm triggers sooner</span>
+        </div>
+        <span class="slider-val mono" id="threshVal">+18 dB</span>
+      </div>
+      <input type="range" id="threshSlider" min="6" max="30" value="18" step="1">
+    </div>
+
+    <div class="row">
+      <div class="label">Alarm sound
+        <span class="hint">Chime plays when you're too loud</span>
+      </div>
+      <button class="toggle on" id="soundToggle"></button>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="startBtn">Start Listening</button>
+    </div>
+
+    <div class="error" id="errorBox"></div>
+  </div>
+
+  <footer>Audio stays on your device — nothing is recorded or sent anywhere.</footer>
+</div>
+
+<script>
+(function(){
+  const startBtn = document.getElementById('startBtn');
+  const calBtn = document.getElementById('calBtn');
+  const orb = document.getElementById('orb');
+  const needle = document.getElementById('needle');
+  const dbNum = document.getElementById('dbNum');
+  const statusLine = document.getElementById('statusLine');
+  const listenHint = document.getElementById('listenHint');
+  const threshSlider = document.getElementById('threshSlider');
+  const threshVal = document.getElementById('threshVal');
+  const soundToggle = document.getElementById('soundToggle');
+  const errorBox = document.getElementById('errorBox');
+
+  let audioCtx, analyser, source, stream, rafId;
+  let running = false;
+  let soundOn = true;
+  let baseline = null;       // ambient floor in dBFS-ish units, calibrated
+  let threshold = 18;        // dB above baseline that triggers alarm
+  let smoothedDb = -60;
+  let alarmActive = false;
+  let alarmSustain = 0;      // ms above threshold, require sustain to avoid false triggers on spikes
+  let lastFrameTime = performance.now();
+  let alarmCooldown = 0;
+
+  threshSlider.addEventListener('input', () => {
+    threshold = parseInt(threshSlider.value, 10);
+    threshVal.textContent = `+${threshold} dB`;
+  });
+
+  soundToggle.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundToggle.classList.toggle('on', soundOn);
+  });
+
+  function dbFromRms(rms){
+    // rms is 0..1; convert to a dB-like scale, floor at -60
+    const db = 20 * Math.log10(Math.max(rms, 0.00001));
+    return Math.max(db, -60);
+  }
+
+  function playChime(){
+    if(!soundOn || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    // two-tone soft alert, not harsh
+    [880, 660].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t0 = now + i * 0.14;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(0.18, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.34);
+    });
+  }
+
+  function setOrbState(state){
+    orb.classList.remove('state-warn', 'state-alert');
+    if(state === 'warn') orb.classList.add('state-warn');
+    if(state === 'alert') orb.classList.add('state-alert');
+  }
+
+  async function start(){
+    errorBox.classList.remove('show');
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false
+      }});
+    }catch(err){
+      errorBox.textContent = "Couldn't access the microphone. Check your browser or system permissions and try again.";
+      errorBox.classList.add('show');
+      return;
+    }
+
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+
+    running = true;
+    startBtn.textContent = 'Stop Listening';
+    startBtn.classList.add('stop');
+    calBtn.disabled = false;
+    listenHint.textContent = 'Listening…';
+    statusLine.textContent = 'Speak normally, then tap "Calibrate to room" to set your baseline.';
+    lastFrameTime = performance.now();
+    loop();
+  }
+
+  function stop(){
+    running = false;
+    if(rafId) cancelAnimationFrame(rafId);
+    if(stream) stream.getTracks().forEach(t => t.stop());
+    if(audioCtx) audioCtx.close();
+    startBtn.textContent = 'Start Listening';
+    startBtn.classList.remove('stop');
+    calBtn.disabled = true;
+    listenHint.textContent = 'Not started';
+    statusLine.textContent = 'Tap Start and allow microphone access.';
+    statusLine.classList.remove('alarm');
+    dbNum.textContent = '—';
+    setOrbState('calm');
+    needle.style.transform = 'translateX(-50%) rotate(0deg)';
+    baseline = null;
+  }
+
+  function calibrate(){
+    // average current smoothed level as baseline
+    baseline = smoothedDb;
+    statusLine.textContent = `Calibrated. Alarm triggers ${threshold} dB above your normal voice.`;
+  }
+
+  const data = new Uint8Array(2048);
+
+  function loop(){
+    if(!running) return;
+    analyser.getByteTimeDomainData(data);
+    let sumSquares = 0;
+    for(let i=0;i<data.length;i++){
+      const v = (data[i] - 128) / 128;
+      sumSquares += v*v;
+    }
+    const rms = Math.sqrt(sumSquares / data.length);
+    const db = dbFromRms(rms);
+
+    const now = performance.now();
+    const dt = now - lastFrameTime;
+    lastFrameTime = now;
+
+    // smoothing
+    const alpha = 0.25;
+    smoothedDb = smoothedDb * (1 - alpha) + db * alpha;
+
+    if(baseline === null) baseline = smoothedDb; // auto-baseline until user calibrates
+
+    const relative = smoothedDb - baseline; // how many dB above baseline
+    dbNum.textContent = (relative >= 0 ? '+' : '') + relative.toFixed(1);
+
+    // needle sweep: map relative range [-10, threshold+10] to [-70deg, 70deg]
+    const maxRange = threshold + 10;
+    const clamped = Math.max(-10, Math.min(maxRange, relative));
+    const angle = ((clamped + 10) / (maxRange + 10)) * 140 - 70;
+    needle.style.transform = `translateX(-50%) rotate(${angle.toFixed(1)}deg)`;
+
+    // states
+    if(relative >= threshold){
+      setOrbState('alert');
+      alarmSustain += dt;
+    } else if(relative >= threshold - 5){
+      setOrbState('warn');
+      alarmSustain = 0;
+    } else {
+      setOrbState('calm');
+      alarmSustain = 0;
+    }
+
+    if(alarmCooldown > 0) alarmCooldown -= dt;
+
+    // require ~350ms sustained above threshold to avoid false triggers from a cough/bang
+    if(alarmSustain > 350 && alarmCooldown <= 0){
+      alarmActive = true;
+      alarmCooldown = 2200; // don't re-trigger chime more than every ~2.2s
+      playChime();
+      statusLine.textContent = "You're speaking loudly — try lowering your voice.";
+      statusLine.classList.add('alarm');
+    } else if(relative < threshold - 5){
+      if(alarmActive){
+        statusLine.textContent = `Back to a comfortable level.`;
+        statusLine.classList.remove('alarm');
+      }
+      alarmActive = false;
+    }
+
+    rafId = requestAnimationFrame(loop);
+  }
+
+  startBtn.addEventListener('click', () => {
+    if(running) stop(); else start();
+  });
+  calBtn.addEventListener('click', calibrate);
+})();
+</script>
+</body>
+</html>
